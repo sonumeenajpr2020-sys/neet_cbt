@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Question Bank Extractor - NEET CBT</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #e2e8f0; padding: 30px; max-width: 900px; margin: 0 auto; }
+  h1 { color: #60a5fa; margin-bottom: 10px; }
+  p { color: #94a3b8; margin-bottom: 20px; }
+  button { padding: 15px 30px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #log { margin-top: 25px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 20px; max-height: 500px; overflow-y: auto; font-family: monospace; font-size: 13px; line-height: 1.8; }
+  .ok { color: #4ade80; }
+  .err { color: #f87171; }
+  .info { color: #93c5fd; }
+  #downloadBtn { display: none; margin-top: 20px; background: linear-gradient(135deg, #22c55e, #16a34a); }
+</style>
+</head>
+<body>
+
+<h1>📦 Question Bank Extractor</h1>
+<p>Yeh tool aapke saare chapter files se questions nikaal kar ek <code>questions-bank.js</code> file banayega.</p>
+
+<button id="startBtn" onclick="extractAll()">🚀 Extract All Questions</button>
+<button id="downloadBtn" onclick="downloadBank()">⬇️ Download questions-bank.js</button>
+
+<div id="log"></div>
+
+<script>
+// ============================================================
+// CONFIG - Yahan chapter files ki list hai
+// ============================================================
+const BIO_CHAPTERS = [];
+for (let i = 1; i <= 32; i++) {
+  BIO_CHAPTERS.push({ num: i, file: `chapter${i}.html`, subject: 'bio' });
+}
+
+const PHY_CHAPTERS = [];
+for (let i = 1; i <= 29; i++) {
+  PHY_CHAPTERS.push({ num: 32 + i, file: `phy${i}.html`, subject: 'phy' });
+}
+
+const ALL_CHAPTERS = [...BIO_CHAPTERS, ...PHY_CHAPTERS];
+
+let bank = {}; // { chapterNum: [questions...] }
+
+function log(msg, type = 'info') {
+  const logDiv = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = type;
+  line.textContent = msg;
+  logDiv.appendChild(line);
+  logDiv.scrollTop = logDiv.scrollHeight;
+}
+
+// ============================================================
+// EXTRACT FUNCTION
+// ============================================================
+async function extractAll() {
+  const startBtn = document.getElementById('startBtn');
+  startBtn.disabled = true;
+  document.getElementById('log').innerHTML = '';
+  bank = {};
+
+  log(`📚 Total ${ALL_CHAPTERS.length} chapter files fetch karne hain...`, 'info');
+
+  let successCount = 0;
+  let failCount = 0;
+
+  for (const ch of ALL_CHAPTERS) {
+    try {
+      log(`⏳ Fetching ${ch.file}...`, 'info');
+      const response = await fetch(ch.file);
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      
+      const html = await response.text();
+      
+      // questions array extract karo
+      const questions = extractQuestionsFromHTML(html);
+      
+      if (questions && questions.length > 0) {
+        bank[ch.num] = {
+          subject: ch.subject,
+          file: ch.file,
+          questions: questions
+        };
+        log(`✅ Chapter ${ch.num} (${ch.file}): ${questions.length} questions`, 'ok');
+        successCount++;
+      } else {
+        log(`⚠️ Chapter ${ch.num} (${ch.file}): questions nahi mile`, 'err');
+        failCount++;
+      }
+    } catch (e) {
+      log(`❌ Chapter ${ch.num} (${ch.file}): ${e.message}`, 'err');
+      failCount++;
+    }
+  }
+
+  log(`\n📊 Summary: ${successCount} success, ${failCount} failed`, 'info');
+  
+  if (successCount > 0) {
+    document.getElementById('downloadBtn').style.display = 'inline-block';
+    log(`\n✅ Ab "Download questions-bank.js" button dabayein!`, 'ok');
+  }
+  
+  startBtn.disabled = false;
+}
+
+// ============================================================
+// HTML SE questions ARRAY NIKALO
+// ============================================================
+function extractQuestionsFromHTML(html) {
+  // Pattern: const questions = [ ... ];
+  // Isko parse karne ke liye hum ek temporary DOM banayenge
+  
+  // Method 1: Script tags ke andar dhundho
+  const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const scriptContent = match[1];
+    
+    // "const questions = [" ya "let questions = [" ya "var questions = [" dhundho
+    const qMatch = scriptContent.match(/(?:const|let|var)\s+questions\s*=\s*(\[[\s\S]*?\]);/);
+    
+    if (qMatch) {
+      try {
+        // Safe evaluation - sirf array parse karo
+        const questionsArray = eval(qMatch[1]);
+        if (Array.isArray(questionsArray) && questionsArray.length > 0) {
+          return questionsArray;
+        }
+      } catch (e) {
+        console.error('Parse error:', e);
+      }
+    }
+  }
+  
+  return null;
+}
+
+// ============================================================
+// DOWNLOAD FUNCTION
+// ============================================================
+function downloadBank() {
+  const content = `// ============================================================
+// questions-bank.js - Auto-generated Question Bank
+// Generated: ${new Date().toISOString()}
+// Total Chapters: ${Object.keys(bank).length}
+// ============================================================
+
+const QUESTIONS_BANK = ${JSON.stringify(bank, null, 2)};
+`;
+
+  const blob = new Blob([content], { type: 'text/javascript' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'questions-bank.js';
+  a.click();
+  URL.revokeObjectURL(url);
+  
+  log(`\n💾 questions-bank.js download ho gaya!`, 'ok');
+  log(`Isko apne project folder mein save karein.`, 'info');
+}
+</script>
+</body>
+</html>
